@@ -13,6 +13,8 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include <khash.h>
+
 #define WIDTH 640
 #define HEIGHT 480
 #define DT (1.0 / 60.0)
@@ -39,6 +41,8 @@ typedef struct {
     int h;
 } Texture;
 
+KHASH_MAP_INIT_STR(texture_cache, int)
+
 typedef struct {
     GLFWwindow *win;
     lua_State *L;
@@ -59,6 +63,7 @@ typedef struct {
     char script[512];
     char dir[512];
     unsigned char gp[6];
+    khash_t(texture_cache) *texture_cache;
 } Engine;
 
 static Engine E;
@@ -245,6 +250,38 @@ static int init_gl(void) {
     return 1;
 }
 
+static int texture_cache_get(const char *path) {
+    khiter_t it;
+
+    if (E.texture_cache == NULL) {
+        return -1;
+    }
+
+    it = kh_get(texture_cache, E.texture_cache, path);
+    if (it == kh_end(E.texture_cache)) {
+        return -1;
+    }
+
+    return kh_value(E.texture_cache, it);
+}
+
+static int texture_cache_put(char *path, int index) {
+    int ret;
+    khiter_t it;
+
+    if (E.texture_cache == NULL) {
+        return 0;
+    }
+
+    it = kh_put(texture_cache, E.texture_cache, path, &ret);
+    if (ret < 0) {
+        return 0;
+    }
+
+    kh_value(E.texture_cache, it) = index;
+    return 1;
+}
+
 static Texture *load_texture(const char *raw) {
     char path[512];
     FILE *fp;
@@ -253,18 +290,17 @@ static Texture *load_texture(const char *raw) {
     size_t size;
     unsigned char *pixels;
     GLuint id;
-    int i;
+    int index;
 
     asset_path(raw, path);
     if (path[0] == 0) {
         return NULL;
     }
 
-    // cache simples por caminho. png repetido não precisa decodificar toda hora
-    for (i = 0; i < E.ntex; ++i) {
-        if (!strcmp(E.tex[i].path, path)) {
-            return &E.tex[i];
-        }
+    // khashzinho pra evitar busca linear
+    index = texture_cache_get(path);
+    if (index >= 0) {
+        return &E.tex[index];
     }
 
     if (E.ntex >= MAX_TEXTURES) {
@@ -317,6 +353,15 @@ static Texture *load_texture(const char *raw) {
         .w = (int)ihdr.width,
         .h = (int)ihdr.height,
     };
+    if (E.tex[E.ntex].path == NULL) {
+        goto fail;
+    }
+
+    if (!texture_cache_put(E.tex[E.ntex].path, E.ntex)) {
+        free(E.tex[E.ntex].path);
+        E.tex[E.ntex].path = NULL;
+        goto fail;
+    }
 
     free(pixels);
     spng_ctx_free(ctx);
@@ -588,9 +633,19 @@ static void present(void) {
 
 static void cleanup(void) {
     int i;
+    khiter_t it;
 
     if (E.L) {
         lua_close(E.L);
+    }
+
+    if (E.texture_cache) {
+        for (it = kh_begin(E.texture_cache); it != kh_end(E.texture_cache); ++it) {
+            if (kh_exist(E.texture_cache, it)) {
+                kh_key(E.texture_cache, it) = NULL;
+            }
+        }
+        kh_destroy(texture_cache, E.texture_cache);
     }
 
     for (i = 0; i < E.ntex; ++i) {
@@ -626,6 +681,12 @@ int engine_run(int argc, char **argv) {
 
     memset(&E, 0, sizeof(E));
     E.scale = 1;
+    E.texture_cache = kh_init(texture_cache);
+
+    if (E.texture_cache == NULL) {
+        fprintf(stderr, "texture cache init failed\n");
+        return 1;
+    }
 
     resolve_script(argv[1], E.script);
     split_dir(E.script, E.dir);

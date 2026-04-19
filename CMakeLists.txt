@@ -20,6 +20,7 @@ FetchContent_Declare(glfw GIT_REPOSITORY https://github.com/glfw/glfw.git GIT_TA
 FetchContent_Declare(zlib GIT_REPOSITORY https://github.com/madler/zlib.git GIT_TAG 216c70c020aa53f0c40920d155f808b6b59c9acb)
 FetchContent_Declare(libspng GIT_REPOSITORY https://github.com/randy408/libspng.git GIT_TAG 5c2183e3e81bf9d989dce3162cd903f986ef9c6e)
 FetchContent_Declare(lua_src GIT_REPOSITORY https://github.com/lua/lua.git GIT_TAG 1ab3208a1fceb12fca8f24ba57d6e13c5bff15e3)
+FetchContent_Declare(klib GIT_REPOSITORY https://github.com/attractivechaos/klib.git GIT_TAG 97a0fcb790b43b9e5da8994f4671021fec036f19)
 
 FetchContent_MakeAvailable(glfw zlib)
 
@@ -34,6 +35,10 @@ endif()
 FetchContent_GetProperties(lua_src)
 if(NOT lua_src_POPULATED)
   FetchContent_Populate(lua_src)
+endif()
+FetchContent_GetProperties(klib)
+if(NOT klib_POPULATED)
+  FetchContent_Populate(klib)
 endif()
 
 add_subdirectory(${glad_SOURCE_DIR}/cmake ${glad_BINARY_DIR}/cmake)
@@ -50,7 +55,7 @@ target_include_directories(spng PUBLIC ${libspng_SOURCE_DIR}/spng)
 target_link_libraries(spng PUBLIC zlibstatic)
 
 add_executable(engine src/engine.c src/main.c)
-target_include_directories(engine PRIVATE src)
+target_include_directories(engine PRIVATE src ${klib_SOURCE_DIR})
 target_compile_options(engine PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(engine PRIVATE glad_gl_21 glfw lua spng m)
 set_target_properties(engine PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
